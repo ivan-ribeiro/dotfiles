@@ -66,52 +66,6 @@ else
     ctx_info=" $(printf '\033[38;5;240m')|$(printf '\033[0m') $(printf '\033[32m')░░░░░░░░░░ ${token_label}$(printf '\033[0m')"
 fi
 
-# Security scan of changed files
-sec_info=""
-sec_details=""
-if [ -n "$current_dir" ]; then
-    sec_pattern=$(jq -r '.patterns | join("|")' ~/.claude/config/security_patterns.json 2>/dev/null)
-    changed_files=$(
-        git -C "$current_dir" --no-optional-locks diff --name-only HEAD 2>/dev/null
-        git -C "$current_dir" --no-optional-locks diff --cached --name-only 2>/dev/null
-        git -C "$current_dir" --no-optional-locks ls-files --others --exclude-standard 2>/dev/null
-    )
-    changed_files=$(echo "$changed_files" | sort -u | grep -v '^$' | grep -E '\.(ts|tsx|js|jsx|py|go|rs|java|c|cpp|cs|rb|php|sh|bash|zsh|env|json|yaml|yml|toml|tf|sql)$')
-
-    issue_count=0
-    file_lines=""
-    max_line_len=0
-    if [ -n "$changed_files" ] && [ -n "$sec_pattern" ]; then
-        while IFS= read -r file; do
-            filepath="$current_dir/$file"
-            [ -f "$filepath" ] || continue
-            hits=$(grep -nE "$sec_pattern" "$filepath" 2>/dev/null)
-            [ -z "$hits" ] && continue
-            shortname=$(basename "$file")
-            hit_count=$(echo "$hits" | wc -l | tr -d ' ')
-            line_nums=$(echo "$hits" | cut -d: -f1 | head -5 | tr '\n' ',' | sed 's/,$//')
-            [ "$hit_count" -gt 5 ] && line_nums="${line_nums},…"
-            issue_count=$(( issue_count + hit_count ))
-            entry="${shortname}[${line_nums}]"
-            entry_len=${#entry}
-            [ "$entry_len" -gt "$max_line_len" ] && max_line_len=$entry_len
-            file_lines+="$(printf '\033[38;5;245m')${entry}$(printf '\033[0m')"$'\n'
-        done <<< "$changed_files"
-    fi
-    divider=$(printf '─%.0s' $(seq 1 "$max_line_len"))
-
-    if [ "$issue_count" -eq 0 ]; then
-        sec_info=""
-    elif [ "$issue_count" -le 3 ]; then
-        sec_color='\033[33m'
-        sec_info="$(printf '\033[33m')⛨ ${issue_count} security issues$(printf '\033[0m')"$'\n'"$(printf '\033[38;5;240m')${divider}$(printf '\033[0m')"$'\n'"${file_lines%$'\n'}"
-    else
-        sec_color='\033[31m'
-        sec_info="$(printf '\033[31m')⛨ ${issue_count} security issues$(printf '\033[0m')"$'\n'"$(printf '\033[38;5;240m')${divider}$(printf '\033[0m')"$'\n'"${file_lines%$'\n'}"
-    fi
-    sec_details=""
-fi
-
 # AWS CodeArtifact login status
 aws_info=""
 auth_file="$HOME/.aws/.codeartifact_auth"
@@ -137,4 +91,4 @@ else
     aws_info=" $(printf '\033[38;5;240m')|$(printf '\033[0m') $(printf '\033[31m')⛁ AWS ✕$(printf '\033[0m')"
 fi
 
-printf "\n$(printf '\033[1;32m')➜$(printf '\033[0m') $(printf '\033[0;36m')%s$(printf '\033[0m')%s\n⠀\n%s%s%s\n⠀\n%s\n" "$dir_name" "$git_info" "$model_info" "$ctx_info" "$aws_info" "$sec_info"
+printf "\n$(printf '\033[1;32m')➜$(printf '\033[0m') $(printf '\033[0;36m')%s$(printf '\033[0m')%s\n⠀\n%s%s%s\n" "$dir_name" "$git_info" "$model_info" "$ctx_info" "$aws_info"
