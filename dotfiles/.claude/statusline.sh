@@ -1,75 +1,72 @@
 #!/bin/bash
+# Claude Code status line. One line:
+#   📁 dir | 🌿 branch | Model | ███░░░░░░░ 35% | ☀️ day | 📅 week | ☁️ AWS
 input=$(cat)
 
-# Parse basic fields using grep/sed. The usage block below needs jq.
-current_dir=$(echo "$input" | grep -o '"current_dir":"[^"]*"' | head -1 | sed 's/"current_dir":"//;s/"//')
-used=$(echo "$input" | grep -o '"used_percentage":[0-9.]*' | grep -o '[0-9.]*$')
-ctx_size=$(echo "$input" | grep -o '"context_window_size":[0-9]*' | grep -o '[0-9]*$')
+RST=$'\033[0m'
+GRN=$'\033[38;5;114m'; YEL=$'\033[38;5;215m'; RED=$'\033[38;5;204m'
+CYN=$'\033[38;5;117m'; BLU=$'\033[38;5;111m'; PUR=$'\033[38;5;141m'
+GRY=$'\033[38;5;250m'; DIM=$'\033[38;5;240m'; BAR_OFF=$'\033[38;5;238m'
+SEP=$'\033[38;5;240m'" | ${RST}"
 
-# Derive display name from current_dir
+# Icons. Default: Nerd Font outline icons (needs a Nerd Font in your terminal).
+# Set CLAUDE_STATUS_ICONS=emoji to use emoji instead.
+# Built from bytes so this works in macOS bash 3.2.
+if [ "${CLAUDE_STATUS_ICONS:-nerd}" = "emoji" ]; then
+    DIR_ICON=$(printf '\xf0\x9f\x93\x81');   LEAF=$(printf '\xf0\x9f\x8c\xbf')
+    SUN=$(printf '\xe2\x98\x80\xef\xb8\x8f'); CAL=$(printf '\xf0\x9f\x93\x85')
+    CLOUD=$(printf '\xe2\x98\x81\xef\xb8\x8f'); WARN=$(printf '\xe2\x9a\xa0\xef\xb8\x8f')
+else
+    DIR_ICON=$(printf '\xee\xaa\x83')  # cod-folder U+EA83
+    LEAF=$(printf '\xee\xb1\xaf')  # cod-git_branch U+EC6F
+    SUN=$(printf '\xf3\xb1\xa8\xb0')  # md-calendar_today_outline U+F1A30
+    CAL=$(printf '\xf3\xb1\xa8\xb4')  # md-calendar_week_outline U+F1A34
+    CLOUD=$(printf '\xf3\xb0\x85\xa3')  # md-cloud_outline U+F0163
+    WARN=$(printf '\xee\xa9\xac')  # cod-warning U+EA6C
+fi
+
+repeat() { local s="" i; for ((i = 0; i < $1; i++)); do s+="$2"; done; printf '%s' "$s"; }
+
+
+# ── Directory and git branch ──────────────────────────────────
+current_dir=$(echo "$input" | grep -o '"current_dir":"[^"]*"' | head -1 | sed 's/"current_dir":"//;s/"//')
 dir_name=$(basename "$current_dir")
 
-# Git branch info
-git_info=""
+git_part=""
 if [ -n "$current_dir" ]; then
     branch=$(git -C "$current_dir" --no-optional-locks rev-parse --abbrev-ref HEAD 2>/dev/null)
-    if [ -n "$branch" ]; then
-        git_info=" $(printf '\033[0;35m')($branch)$(printf '\033[0m')"
-    fi
+    [ -n "$branch" ] && git_part="${SEP}${PUR}${LEAF} ${branch}${RST}"
 fi
 
 
-# Model name (extract tier from JSON input)
-model_info=""
-model_raw=$(echo "$input" | grep -o '"id":"[^"]*"' | head -1 | sed 's/"id":"//;s/"//')
-if [ -z "$model_raw" ] && [ -n "$CLAUDE_MODEL" ]; then
-    model_raw="$CLAUDE_MODEL"
+# ── Model name ────────────────────────────────────────────────
+model_name=""
+command -v jq >/dev/null 2>&1 && model_name=$(echo "$input" | jq -r '.model.display_name // empty')
+if [ -z "$model_name" ]; then
+    model_raw=$(echo "$input" | grep -o '"id":"[^"]*"' | head -1 | sed 's/"id":"//;s/"//')
+    [ -z "$model_raw" ] && model_raw="$CLAUDE_MODEL"
+    model_name=$(echo "$model_raw" | grep -oiE 'opus|sonnet|haiku' | head -1 | awk '{print toupper(substr($0,1,1)) tolower(substr($0,2))}')
 fi
-if [ -n "$model_raw" ]; then
-    model_tier=$(echo "$model_raw" | grep -oiE 'opus|sonnet|haiku' | head -1)
-    if [ -n "$model_tier" ]; then
-        model_tier_cap=$(echo "$model_tier" | awk '{print toupper(substr($0,1,1)) tolower(substr($0,2))}')
-        model_info=" $(printf '\033[38;5;240m')${model_tier_cap}$(printf '\033[0m')"
-    fi
-fi
+model_part=""
+[ -n "$model_name" ] && model_part="${SEP}${PUR}${model_name}${RST}"
 
-# Context window usage bar
-ctx_info=""
-if [ -n "$used" ]; then
-    used_int=$(printf "%.0f" "$used")
-    if [ "$used_int" -le 50 ]; then
-        ctx_color=$(printf '\033[32m')
-    elif [ "$used_int" -le 80 ]; then
-        ctx_color=$(printf '\033[33m')
-    else
-        ctx_color=$(printf '\033[31m')
-    fi
-    filled=$(( used_int / 10 ))
-    empty=$(( 10 - filled ))
-    bar=""
-    for i in $(seq 1 $filled); do bar="${bar}█"; done
-    for i in $(seq 1 $empty);  do bar="${bar}░"; done
-    # Compute used/total tokens for display
-    if [ -n "$ctx_size" ] && [ "$ctx_size" -gt 0 ]; then
-        used_tokens=$(( ctx_size * used_int / 100 ))
-        token_label="${used_int}%"
-    else
-        token_label="${used_int}%"
-    fi
-    ctx_info=" $(printf '\033[38;5;240m')|$(printf '\033[0m') ${ctx_color}${bar} ${token_label}$(printf '\033[0m')"
-else
-    if [ -n "$ctx_size" ] && [ "$ctx_size" -gt 0 ]; then
-        token_label="0%"
-    else
-        token_label="0%"
-    fi
-    ctx_info=" $(printf '\033[38;5;240m')|$(printf '\033[0m') $(printf '\033[32m')░░░░░░░░░░ ${token_label}$(printf '\033[0m')"
-fi
 
-# Usage tracking: session, today, rolling 7 days. Budget alerts via env vars.
-# CLAUDE_DAILY_BUDGET_USD, CLAUDE_WEEKLY_BUDGET_USD (0 or unset = no budget)
-# CLAUDE_BUDGET_WARN_PCT (default 80)
-usage_info=""
+# ── Context bar ───────────────────────────────────────────────
+used=$(echo "$input" | grep -o '"used_percentage":[0-9.]*' | grep -o '[0-9.]*$')
+used_int=0
+[ -n "$used" ] && used_int=$(printf "%.0f" "$used")
+[ "$used_int" -gt 100 ] && used_int=100
+if [ "$used_int" -le 50 ]; then ctx_color=$GRN
+elif [ "$used_int" -le 80 ]; then ctx_color=$YEL
+else ctx_color=$RED; fi
+filled=$(( used_int / 10 ))
+ctx_part="${SEP}${ctx_color}$(repeat "$filled" '█')${BAR_OFF}$(repeat $(( 10 - filled )) '█')${ctx_color} ${used_int}%${RST}"
+
+
+# ── Spend: today and last 7 days, with budget alerts ──────────
+# Env vars: CLAUDE_DAILY_BUDGET_USD, CLAUDE_WEEKLY_BUDGET_USD (0 or unset = no budget)
+#           CLAUDE_BUDGET_WARN_PCT (default 80)
+usage_part=""
 if command -v jq >/dev/null 2>&1; then
     session_id=$(echo "$input" | jq -r '.session_id // empty')
     cost=$(echo "$input" | jq -r '.cost.total_cost_usd // 0')
@@ -101,47 +98,40 @@ if command -v jq >/dev/null 2>&1; then
 
     day_total=$(awk -F'\t' -v d="$today" '$2==d{t+=$3} END{printf "%.2f", t+0}' "$ledger")
     week_total=$(awk -F'\t' -v c="$cutoff7" '$2>=c{t+=$3} END{printf "%.2f", t+0}' "$ledger")
-    sess_total=$(printf '%.2f' "$cost")
 
-    budget_seg() {  # label total budget
-        local label=$1 total=$2 budget=${3:-0} warn=${CLAUDE_BUDGET_WARN_PCT:-80} color mark="" pct
+    budget_seg() {  # icon total budget
+        local icon=$1 total=$2 budget=${3:-0} warn=${CLAUDE_BUDGET_WARN_PCT:-80} pct color
         if awk -v b="$budget" 'BEGIN{exit !(b>0)}'; then
             pct=$(awk -v t="$total" -v b="$budget" 'BEGIN{printf "%d", t*100/b}')
-            if [ "$pct" -ge 100 ]; then color='\033[31m'; mark="⚠ "
-            elif [ "$pct" -ge "$warn" ]; then color='\033[33m'; mark="⚠ "
-            else color='\033[32m'; fi
-            printf '%b%s%s $%s/$%s (%s%%)\033[0m' "$color" "$mark" "$label" "$total" "$budget" "$pct"
+            if [ "$pct" -ge 100 ]; then color=$RED; icon="$WARN"
+            elif [ "$pct" -ge "$warn" ]; then color=$YEL; icon="$WARN"
+            else color=$GRN; fi
+            printf '%s%s $%s/$%s%s' "$color" "$icon" "$total" "$budget" "$RST"
         else
-            printf '\033[38;5;245m%s $%s\033[0m' "$label" "$total"
+            printf '%s%s $%s%s' "$GRY" "$icon" "$total" "$RST"
         fi
     }
-    sep=$(printf ' \033[38;5;240m|\033[0m ')
-    usage_info="$(printf '\033[38;5;245msess $%s\033[0m' "$sess_total")${sep}$(budget_seg day "$day_total" "${CLAUDE_DAILY_BUDGET_USD:-0}")${sep}$(budget_seg wk "$week_total" "${CLAUDE_WEEKLY_BUDGET_USD:-0}")"
+    usage_part="${SEP}$(budget_seg "$SUN" "$day_total" "${CLAUDE_DAILY_BUDGET_USD:-0}")${SEP}$(budget_seg "$CAL" "$week_total" "${CLAUDE_WEEKLY_BUDGET_USD:-0}")"
 fi
 
-# AWS CodeArtifact login status
-aws_info=""
+
+# ── AWS CodeArtifact login status ─────────────────────────────
 auth_file="$HOME/.aws/.codeartifact_auth"
+aws_part="${SEP}${RED}${CLOUD} AWS ✕${RST}"
 if [ -f "$auth_file" ]; then
-    login_at=$(cat "$auth_file" 2>/dev/null | tr -d '[:space:]')
+    login_at=$(tr -d '[:space:]' < "$auth_file" 2>/dev/null)
     now=$(date +%s)
-    expires_at=$(( login_at + 43200 ))  # 12 hours = 43200 seconds
+    expires_at=$(( login_at + 43200 ))  # 12 hours
     if [ -n "$login_at" ] && [ "$expires_at" -gt "$now" ] 2>/dev/null; then
         remaining=$(( expires_at - now ))
-        hours=$(( remaining / 3600 ))
-        mins=$(( (remaining % 3600) / 60 ))
         if [ "$remaining" -le 3600 ]; then
-            # Less than 1 hour — warn in yellow
-            aws_info=" $(printf '\033[38;5;240m')|$(printf '\033[0m') $(printf '\033[33m')⛁ AWS ${hours}h${mins}m$(printf '\033[0m')"
+            aws_part="${SEP}${YEL}${CLOUD} AWS $(( remaining / 3600 ))h$(( (remaining % 3600) / 60 ))m${RST}"
         else
-            aws_info=" $(printf '\033[38;5;240m')|$(printf '\033[0m') $(printf '\033[36m')⛁ AWS ✓"
+            aws_part="${SEP}${CYN}${CLOUD} AWS ✓${RST}"
         fi
-    else
-        # File exists but token expired
-        aws_info=" $(printf '\033[38;5;240m')|$(printf '\033[0m') $(printf '\033[31m')⛁ AWS ✕$(printf '\033[0m')"
     fi
-else
-    aws_info=" $(printf '\033[38;5;240m')|$(printf '\033[0m') $(printf '\033[31m')⛁ AWS ✕$(printf '\033[0m')"
 fi
 
-printf "\n$(printf '\033[1;32m')➜$(printf '\033[0m') $(printf '\033[0;36m')%s$(printf '\033[0m')%s\n⠀\n%s%s%s\n⠀\n%s\n" "$dir_name" "$git_info" "$model_info" "$ctx_info" "$aws_info" "$usage_info"
+
+# ── Output ────────────────────────────────────────────────────
+printf '%s%s %s%s%s%s%s%s%s\n' "$BLU" "$DIR_ICON" "$dir_name" "$RST" "$git_part" "$model_part" "$ctx_part" "$usage_part" "$aws_part"
