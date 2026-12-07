@@ -1,0 +1,7 @@
+brew "jq"
+brew "stow"
+brew "git"
+brew "fzf"
+brew "zoxide"
+brew "gitleaks"
+brew "pre-commit"

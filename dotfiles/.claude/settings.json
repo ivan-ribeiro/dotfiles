@@ -79,5 +79,17 @@
       "Dabbing in just a touch of refactoring",
       "No mistakes, just features"
     ]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/model-advisor.sh"
+          }
+        ]
+      }
+    ]
   }
 }

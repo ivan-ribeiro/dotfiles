@@ -5,3 +5,14 @@
 *.pem
 *.key
 node_modules/
+
+# Private and machine-specific
+.zshrc.local
+*.local
+
+# Claude Code runtime data. Never commit these.
+dotfiles/.claude/projects/
+dotfiles/.claude/usage/
+dotfiles/.claude/history.jsonl
+dotfiles/.claude/.credentials.json
+dotfiles/.claude/settings.local.json

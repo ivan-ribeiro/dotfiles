@@ -1,0 +1,12 @@
+# Machine-specific and private settings.
+# Copy this file to ~/.zshrc.local. Do not commit the copy.
+
+# Claude Code spend alerts (USD). 0 = off. The status line turns yellow at the
+# warning percent and red at 100%.
+export CLAUDE_DAILY_BUDGET_USD=0
+export CLAUDE_WEEKLY_BUDGET_USD=0
+export CLAUDE_BUDGET_WARN_PCT=80
+
+# AWS CodeArtifact login. Replace <ACCOUNT_ID> with your AWS account ID.
+alias awsl="aws sso login && aws codeartifact login --tool npm --repository npm --domain ww-nonprod --domain-owner <ACCOUNT_ID> --region us-east-1 && date +%s > ~/.aws/.codeartifact_auth"
+alias awslp="aws sso login --profile npm-publisher && aws codeartifact login --tool npm --repository npm --domain ww-nonprod --domain-owner <ACCOUNT_ID> --region us-east-1 --profile npm-publisher && date +%s > ~/.aws/.codeartifact_auth"
